@@ -15,6 +15,18 @@ function readNumber(name, defaultValue) {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultValue;
 }
 
+/**
+ * Reads a UTC-offset duration in milliseconds. Zero and negative offsets are
+ * valid (unlike readNumber), so the company timezone can be overridden with
+ * an explicit value.
+ */
+function readOffsetMs(name, defaultValue) {
+  const raw = readEnv(name, "");
+  if (raw === "") return defaultValue;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : defaultValue;
+}
+
 function createConfig() {
   const nodeEnv = readEnv("NODE_ENV", "development");
   const isProduction = nodeEnv === "production";
@@ -36,6 +48,16 @@ function createConfig() {
 
     security: {
       jwtSecret: readEnv("JWT_SECRET", ""),
+      // Company work-day timezone (FR-060). Attendance day boundaries and
+      // punctuality are evaluated against this offset. Defaults to WIB
+      // (UTC+7) so employees can clock in at any local hour instead of the
+      // day rolling over at 07:00 local (the previous silent UTC fallback).
+      // Override with COMPANY_TIMEZONE_OFFSET_MS in milliseconds
+      // (e.g. 25200000 for UTC+7, 0 for UTC).
+      companyTimezoneOffsetMs: readOffsetMs(
+        "COMPANY_TIMEZONE_OFFSET_MS",
+        7 * 60 * 60 * 1000
+      ),
       // TODO.md FR-006: attendance verification policies.
       attendance: {
         requireCamera: readEnv("ATTENDANCE_REQUIRE_CAMERA", "true") === "true",

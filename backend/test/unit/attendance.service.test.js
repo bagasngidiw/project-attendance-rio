@@ -75,6 +75,30 @@ test("clockIn opens a work period; a second clock-in is blocked (F1)", async () 
   );
 });
 
+test("clockIn before 07:00 WIB is recorded on the local (UTC+7) work day", async () => {
+  // 2026-12-08 06:30 WIB == 2026-12-07T23:30Z — the UTC date is still the 7th.
+  const current = new Date("2026-12-07T23:30:00.000Z");
+  const { service, fakes } = makeService({
+    now: () => current,
+    config: {
+      security: {
+        companyTimezoneOffsetMs: 7 * 60 * 60 * 1000,
+        attendance: { requireCamera: false, requireLocation: false, maxAccuracyMeters: 0 },
+      },
+    },
+  });
+  seedUser(fakes);
+  // Yesterday's (UTC) record exists; it must not block today's local clock-in.
+  await fakes.attendanceRepository.create({
+    userId: "u_emp",
+    date: "2026-12-07",
+    clockInAt: new Date("2026-12-07T00:30:00.000Z"),
+  });
+
+  const record = await service.clockIn("u_emp", {});
+  assert.equal(record.date, "2026-12-08", "stored under the WIB work day");
+});
+
 test("clockOut closes the open period; clock-out without an open period is blocked (F1)", async () => {
   let current = new Date("2026-08-06T08:00:00.000Z");
   const { service, fakes } = makeService({ now: () => current });

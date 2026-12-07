@@ -1370,3 +1370,67 @@ After the developer changes are complete, add this one cPanel Cron Job:
 
 Then run the normal deployment and verify that exactly one backend process is
 running and `https://api.simbika.com/health` returns HTTP 200.
+
+---
+
+## Absensi Early Clock-In Timezone Fix (2026-12-08)
+
+### Issue Summary
+
+Rio reported that employees could only clock in starting at 07:00 local time;
+employees arriving before dawn could not absen at all. Root cause: the attendance
+"work day" was computed in UTC (`companyTimezoneOffsetMs` silently defaulted to
+0 because `config.security.companyTimezoneOffsetMs` was never populated), so in
+WIB (UTC+7) the date key rolled over at 00:00 UTC = 07:00 WIB. Before 07:00 the
+system looked up yesterday's attendance record, disabled "Absen Masuk" and
+rejected the clock-in with `INVALID_CLOCK_ACTION`. Punctuality and the HR
+dashboard's "today" counts shared the same wrong boundary.
+
+### TZ-FR-001: Default the company timezone to WIB (UTC+7)
+
+- [x] Add `security.companyTimezoneOffsetMs` to `createConfig()` with a default
+  of `7 * 60 * 60 * 1000` (UTC+7, WIB) and a `COMPANY_TIMEZONE_OFFSET_MS`
+  override (milliseconds; zero/negative allowed).
+
+#### Implementation Notes
+
+- `backend/src/infrastructure/config.js`: added `readOffsetMs()` (accepts 0 and
+  negative offsets) and the `companyTimezoneOffsetMs` default.
+- No platform-settings UI or DB wiring was added; `AttendanceService` already
+  reads this config value, so `clockIn`, `clockOut`, `getToday`, punctuality,
+  and `DashboardService.workDayFor()` now use UTC+7 immediately.
+
+### TZ-FR-002: Regression coverage
+
+- [x] Add a unit test proving a 06:30 WIB clock-in is stored on the local day
+  and is not blocked by the previous UTC day's record.
+- [x] Add config tests for the UTC+7 default and the env override.
+- [x] Update the attendance-leave integration date helper to the company
+  timezone (UTC+7) so it matches `AttendanceService.workDayFor()`.
+
+### TZ-FR-003: Verification
+
+- [x] Live wiring probe: `createConfig().security.companyTimezoneOffsetMs` is
+  `25200000`; clock-in at `2026-12-07T23:30Z` (06:30 WIB on 8 Dec) stores
+  `2026-12-08` and `getToday()` returns the same day.
+- [x] Backend unit suite: 789 passed, 0 failed.
+- [x] Backend integration suite: 137 passed, 0 failed.
+- [x] No frontend changes required.
+
+### Files Changed
+
+- `backend/src/infrastructure/config.js`
+- `backend/test/unit/attendance.service.test.js`
+- `backend/test/unit/config.test.js` (new)
+- `backend/test/integration/attendance-leave.api.test.js`
+- `ai-project-context/project-context.md`
+- `ai-project-context/TODO.md`
+
+### Database Changes
+
+- None. Existing attendance documents are unchanged; historical rows recorded
+  under the previous UTC day boundary are not rewritten.
+
+### API Changes
+
+- None (response shapes unchanged; the `date` field now reflects the WIB day).

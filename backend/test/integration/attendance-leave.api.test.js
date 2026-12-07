@@ -61,9 +61,10 @@ async function signIn(username, password) {
   return res.body.data;
 }
 
-/** UTC date key helper — the default company timezone offset is 0. */
+/** Company (WIB, UTC+7) date key helper — matches AttendanceService.workDayFor. */
+const COMPANY_TIMEZONE_OFFSET_MS = 7 * 60 * 60 * 1000;
 function dateKey(offsetDays = 0) {
-  const d = new Date(Date.now() + offsetDays * 864e5);
+  const d = new Date(Date.now() + COMPANY_TIMEZONE_OFFSET_MS + offsetDays * 864e5);
   return d.toISOString().slice(0, 10);
 }
 
